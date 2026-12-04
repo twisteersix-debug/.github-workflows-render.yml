@@ -1,0 +1,66 @@
+name: Render Hindenburg 1937 (3d-stickman)
+
+# Render proyek Remotion 3d-stickman Hindenburg 1937 di runner GitHub.
+# Pola sama seperti Vasa 1628 dan Pompeii 79 M: render video di mesin lokal nge-hang
+# (SwiftShader, 0 frame dalam 5 percobaan), jadi dirender di runner GitHub yang
+# RAM/CPU-nya lega.
+# Output: video saja (tanpa audio) — audio mix.wav sudah terbukti jadi secara lokal
+# dan akan di-mux belakangan. Dibuatnya file ini (push) langsung menjalankan render.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/render-hindenburg.yml"
+      - "hindenburg-1937/**"
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: "Skala render (0.5 = preview 960x540, 1 = 1080p)"
+        required: false
+        default: "0.5"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hindenburg-1937/package-lock.json
+
+      - name: Check tools (ffmpeg + Chrome)
+        run: |
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          ffmpeg -version | head -1
+          google-chrome --version
+
+      - name: Install dependencies
+        working-directory: hindenburg-1937
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: hindenburg-1937
+        run: npx tsc --noEmit
+
+      - name: Render preview (video only, tanpa audio)
+        working-directory: hindenburg-1937
+        env:
+          BROWSER_EXECUTABLE: /usr/bin/google-chrome
+        run: node scripts/render.mjs out/preview.mp4 ${{ inputs.scale || '0.5' }}
+
+      - name: Probe hasil
+        working-directory: hindenburg-1937
+        run: ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate -of default=noprint_wrappers=1 out/preview.mp4
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: hindenburg-1937-preview
+          path: hindenburg-1937/out/preview.mp4
+          retention-days: 7
